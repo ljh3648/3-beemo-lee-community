@@ -1,0 +1,15 @@
+[submodule "app/nginx"]
+	path = app/nginx
+	url = https://github.com/ljh3648/3-beemo-lee-community-nginx.git
+[submodule "app/certbot"]
+	path = app/certbot
+	url = https://github.com/ljh3648/3-beemo-lee-community-cert.git
+[submodule "app/web-server"]
+	path = app/web-server
+	url = https://github.com/ljh3648/3-beemo-lee-community-FE.git
+[submodule "app/web-app-server"]
+	path = app/web-app-server
+	url = https://github.com/ljh3648/3-beemo-lee-community-BE.git
+[submodule "app/database"]
+	path = app/database
+	url = https://github.com/ljh3648/3-beemo-lee-community-mysql.git

@@ -1,0 +1,12 @@
+services:
+  ssl-manager:
+    # registry.idontwannabeyouanymore.com/community-ssl-manager:latest
+    image: ${DOCKER_IMG_ORG:-example.com}/${DOCKER_IMG_NAME:-image-name}:${DOCKER_IMG_TAG:-latest}
+    volumes:
+      - ssl_data:/app
+      # - ./community-cert/etc/letsencrypt:/etc/letsencrypt
+      # - ./community-cert/var/letsencrypt:/var/lib/letsencrypt
+
+volumes:
+  ssl_data:
+    driver: local
