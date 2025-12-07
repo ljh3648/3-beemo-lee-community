@@ -1,12 +1,93 @@
 services:
-  ssl-manager:
-    # registry.idontwannabeyouanymore.com/community-ssl-manager:latest
-    image: ${DOCKER_IMG_ORG:-example.com}/${DOCKER_IMG_NAME:-image-name}:${DOCKER_IMG_TAG:-latest}
+  # 1. SSL 인증서 (Certbot)
+  certbot:
+    build: app/certbot/
+    image: ${DOCKER_REG_ORG}/${CERTBOT_IMG_NAME}:${CERTBOT_IMG_TAG}
+    environment:
+      - DOMAIN=${DOMAIN}
+      - EMAIL=${EMAIL}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
     volumes:
-      - ssl_data:/app
-      # - ./community-cert/etc/letsencrypt:/etc/letsencrypt
-      # - ./community-cert/var/letsencrypt:/var/lib/letsencrypt
+      - ssl_data:/etc/letsencrypt
+    tmpfs:
+      - /var/lib/letsencrypt
+
+  # 2. Nginx (템플릿 + 환경변수 적용)
+  nginx:
+    image: ${NGINX_IMG_NAME}:${NGINX_IMG_TAG}
+    volumes:
+      - ssl_data:/etc/letsencrypt:ro
+      # 원본 설정파일 대신 템플릿 마운트
+      - ./app/nginx/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
+    ports:
+      - 80:80
+      - 443:443
+    depends_on:
+      - certbot
+      - api-server
+      - web-server
+    env_file:
+      - .env
+    environment:
+      - DOMAIN=${DOMAIN}
+      - WS_HOST=web-server
+      - WS_PORT=${WS_PORT}
+      - API_SERVER_HOST=api-server
+      - API_SERVER_PORT=${API_SERVER_PORT}
+    # 템플릿($변수) -> 설정파일(값) 변환 후 실행
+    command: /bin/sh -c "envsubst '\$DOMAIN \$WS_HOST \$WS_PORT \$API_SERVER_HOST \$API_SERVER_PORT' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf && nginx -g 'daemon off;'"
+    networks:
+      - server-network
+
+  # 3. 데이터베이스
+  database:
+    image: ${DB_IMG_NAME}:${DB_IMG_TAG}
+    environment:
+      - MYSQL_ROOT_PASSWORD=${DATABASE_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${DATABASE_SCHEMA}
+      - MYSQL_USER=${DATABASE_USER}
+      - MYSQL_PASSWORD=${DATABASE_PASSWORD}
+      - MYSQL_TCP_PORT=${DATABASE_PORT}
+    volumes:
+      - database_data:/var/lib/mysql
+      - ./app/database/my.cnf:/etc/my.cnf
+    networks:
+      - database-network
+      - server-network
+
+  # 4. 백엔드 API 서버
+  api-server:
+    image: ${DOCKER_REG_ORG}/${API_SERVER_IMG_NAME}:${API_SERVER_IMG_TAG}
+    env_file:
+      - .env
+    environment:
+      - ENV=${ENV}
+      - DATABASE_HOST=database
+      - DATABASE_NAME=${DATABASE_SCHEMA}
+    networks:
+      - server-network
+      - database-network
+    restart: always
+
+  # 5. 프론트엔드 웹 서버
+  web-server:
+    image: ${DOCKER_REG_ORG}/${WS_IMG_NAME}:${WS_IMG_TAG}
+    env_file:
+      - .env
+    environment:
+      - PORT=${WS_PORT}
+    networks:
+      - server-network
+    restart: always
 
 volumes:
   ssl_data:
     driver: local
+  database_data:
+    driver: local
+
+networks:
+  server-network:
+    driver: bridge
+  database-network:
+    driver: bridge

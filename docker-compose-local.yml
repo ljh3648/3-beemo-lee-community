@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  # 1. 데이터베이스
+  database:
+    image: mysql:8.0
+    container_name: community-local-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DATABASE_ROOT_PASSWORD:-1234}
+      MYSQL_DATABASE: ${DATABASE_SCHEMA:-community}
+      MYSQL_USER: ${DATABASE_USER:-community_user}
+      MYSQL_PASSWORD: ${DATABASE_PASSWORD:-1234}
+    ports:
+      - "${DATABASE_PORT:-3306}:3306"
+    volumes:
+      - ./app/web-app-server/sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - mysql_data_local:/var/lib/mysql
+    networks:
+      - community-local-net
+    healthcheck:
+      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # 2. 백엔드 API 서버
+  api-server:
+    build:
+      context: ./app/web-app-server
+      dockerfile: Dockerfile
+    container_name: community-local-api
+    env_file:
+      - .env
+    environment:
+      - ENV=${ENV:-local}
+      - DATABASE_HOST=database
+      - DATABASE_NAME=${DATABASE_SCHEMA:-community}
+    ports:
+      - "${API_SERVER_HOST_PORT:-8080}:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - community-local-net
+    restart: unless-stopped
+
+  # 3. 프론트엔드 웹 서버
+  web-server:
+    build:
+      context: ./app/web-server
+      dockerfile: Dockerfile
+    container_name: community-local-web
+    env_file:
+      - .env
+    environment:
+      - PORT=${WS_PORT:-3000}
+      - NODE_ENV=${NODE_ENV:-development}
+    ports:
+      - "${WS_HOST_PORT:-3000}:${WS_PORT:-3000}"
+    volumes:
+      - ./app/web-server/public:/app/public
+      - ./app/web-server/app.js:/app/app.js
+    networks:
+      - community-local-net
+    restart: unless-stopped
+
+  # 4. Nginx (로컬 리버스 프록시)
+  nginx:
+    image: nginx:alpine
+    container_name: community-local-nginx
+    ports:
+      - "80:80"
+    volumes:
+      # 로컬 전용 설정 파일 사용 (복잡한 템플릿 처리 불필요)
+      - ./app/nginx/nginx-local.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - api-server
+      - web-server
+    networks:
+      - community-local-net
+
+volumes:
+  mysql_data_local:
+
+networks:
+  community-local-net:
+    driver: bridge
